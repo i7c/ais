@@ -94,18 +94,21 @@ func captureLocation(pane string) map[string]string {
 // Pane ids are the one thing about a pane that never changes: join-pane,
 // break-pane and move-window all carry them along. Everything else here can
 // change under a running session, which is why it is looked up, not trusted.
-func paneLocations() map[string]map[string]string {
+//
+// ok is false when tmux could not be asked (no server, wrong socket): then
+// the map says nothing about which panes exist.
+func paneLocations() (panes map[string]map[string]string, ok bool) {
 	r := tmux("list-panes", "-a", "-F", locationFormat())
 	out := map[string]map[string]string{}
 	if !r.ok() {
-		return out
+		return out, false
 	}
 	for _, line := range strings.Split(r.Stdout, "\n") {
 		if loc := parseLocation(line); loc != nil {
 			out[loc["pane_id"]] = loc
 		}
 	}
-	return out
+	return out, true
 }
 
 // paneIsVisible is true when this pane is the one a tmux client is currently

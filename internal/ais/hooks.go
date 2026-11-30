@@ -36,8 +36,17 @@ func reap(ss []*Record) int {
 	if len(candidates) == 0 {
 		return 0
 	}
-	panes := paneLocations() // one tmux call for the whole sweep
+	panes, tmuxOK := paneLocations() // one tmux call for the whole sweep
 	reaped := 0
+	bury := func(s *Record, why string) {
+		s.Status = "dead"
+		if s.EndedAt == nil || *s.EndedAt == "" {
+			s.EndedAt = strPtr(nowISO())
+		}
+		s.Reaped = true
+		s.ReapReason = why
+		reaped++
+	}
 	for _, s := range candidates {
 		pid := s.pid()
 		if pid == 0 {
@@ -45,15 +54,14 @@ func reap(ss []*Record) int {
 		}
 		if s.Headless {
 			// No pane to check: the process is the only sign of life.
-			if processAlive(pid) {
-				continue
+			if !processAlive(pid) {
+				bury(s, "process gone")
 			}
-			s.Status = "dead"
-			if s.EndedAt == nil || *s.EndedAt == "" {
-				s.EndedAt = strPtr(nowISO())
-			}
-			s.Reaped = true
-			reaped++
+			continue
+		}
+		if !tmuxOK {
+			// A reader that cannot reach tmux (another socket, no server)
+			// cannot tell a live pane from a gone one: judge nothing.
 			continue
 		}
 		paneID := s.Tmux["pane_id"]
@@ -70,12 +78,11 @@ func reap(ss []*Record) int {
 			s.Tmux = merged // keep the record up with wherever the pane is now
 			continue
 		}
-		s.Status = "dead"
-		if s.EndedAt == nil || *s.EndedAt == "" {
-			s.EndedAt = strPtr(nowISO())
+		why := "pane gone"
+		if !processAlive(pid) {
+			why = "process gone"
 		}
-		s.Reaped = true
-		reaped++
+		bury(s, why)
 	}
 	return reaped
 }
