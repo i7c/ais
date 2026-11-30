@@ -18,14 +18,13 @@ type windowPicker struct {
 	sessions []*Session
 	shown    []*Session
 	query    textinput.Model
-	pick     int // into shown, and len(shown) for a new session
-	dir      string
+	pick     int   // into shown, and len(shown) for a new session
 	anchor   *Pane // the selection, which a window in its session goes after
 	err      string
 }
 
-func newWindowPicker(snap *Snapshot, anchor *Pane, dir string) *windowPicker {
-	p := &windowPicker{snap: snap, anchor: anchor, dir: dir}
+func newWindowPicker(snap *Snapshot, anchor *Pane) *windowPicker {
+	p := &windowPicker{snap: snap, anchor: anchor}
 	if anchor != nil {
 		p.sessions = append(p.sessions, anchor.Window.Session)
 	}
@@ -55,11 +54,11 @@ func (p *windowPicker) refilter() {
 
 // newName is what a new session would be called.
 func (p *windowPicker) newName() string {
-	return uniqueSession(p.snap, sessionBase(shellProfile, p.query.Value(), p.dir, nil))
+	return uniqueSession(p.snap, sessionBase(shellProfile, p.query.Value(), home, nil))
 }
 
 func (p *windowPicker) Spec() CreateSpec {
-	spec := CreateSpec{Profile: shellProfile, Dir: p.dir, Place: NewSession}
+	spec := CreateSpec{Profile: shellProfile, Dir: "~", Place: NewSession}
 	if p.pick >= len(p.shown) {
 		spec.About = strings.TrimSpace(p.query.Value())
 		return spec
@@ -101,7 +100,7 @@ func (p *windowPicker) view(w, h int) []string {
 		lipgloss.NewStyle().Bold(true).Foreground(cAccent).Render("NEW WINDOW") +
 			fg(cRule).Render(" "+strings.Repeat("─", max(0, w-11))),
 		"",
-		fg(cDim).Render(fmt.Sprintf("%-10s", "in")) + fg(cMuted).Render(shortDir(p.dir, max(10, w-10))),
+		fg(cDim).Render(fmt.Sprintf("%-10s", "in")) + fg(cMuted).Render("~"),
 		fg(cDim).Render(fmt.Sprintf("%-10s", "session")) + p.query.View(),
 	}
 	var entries []string
@@ -135,20 +134,6 @@ func (p *windowPicker) view(w, h int) []string {
 	}
 	end := min(len(entries), start+room)
 	return append(append(head, entries[start:end]...), tail...)
-}
-
-// pickerDir is where a "w" shell starts: the selection's directory, else
-// the one an ended session ran in, else yours, else home.
-func pickerDir(r Row, ok bool, here *Pane) string {
-	switch {
-	case ok && r.Kind == RowResumable && r.Ais != nil && r.Ais.Cwd != "":
-		return r.Ais.Cwd
-	case ok && r.Target() != nil:
-		return r.Target().Dir()
-	case r.Host == nil && here != nil:
-		return here.Dir()
-	}
-	return home
 }
 
 func sessionBase(profile, about, dir string, nameOf func(string) string) string {

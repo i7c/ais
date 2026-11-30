@@ -15,31 +15,31 @@ func typeInto(p *windowPicker, text string) {
 
 func TestTheSelectionsSessionIsOfferedFirstAndTheWindowGoesAfterIt(t *testing.T) {
 	snap := fixture()
-	p := newWindowPicker(snap, snap.Pane("%3"), "/home/x/dev")
+	p := newWindowPicker(snap, snap.Pane("%3"))
 	if p.shown[0].Name != "soi" || p.shown[1].Name != "irc" {
 		t.Fatalf("order: %v, %v", p.shown[0].Name, p.shown[1].Name)
 	}
 	spec := p.Spec()
-	if spec.Profile != shellProfile || spec.Place != NewWindow || spec.Anchor != snap.Pane("%3") || spec.Dir != "/home/x/dev" {
+	if spec.Profile != shellProfile || spec.Place != NewWindow || spec.Anchor != snap.Pane("%3") || spec.Dir != "~" {
 		t.Fatalf("spec = %+v", spec)
 	}
 }
 
 func TestAnotherSessionGetsTheWindowAfterItsActiveOne(t *testing.T) {
 	snap := fixture()
-	p := newWindowPicker(snap, snap.Pane("%3"), "/home/x/dev")
+	p := newWindowPicker(snap, snap.Pane("%3"))
 	typeInto(p, "ir")
 	if len(p.shown) != 1 || p.shown[0].Name != "irc" {
 		t.Fatalf("filter: %d shown", len(p.shown))
 	}
-	if spec := p.Spec(); spec.Place != NewWindow || spec.Anchor != snap.Pane("%4") || spec.Dir != "/home/x/dev" {
+	if spec := p.Spec(); spec.Place != NewWindow || spec.Anchor != snap.Pane("%4") || spec.Dir != "~" {
 		t.Fatalf("spec = %+v", spec)
 	}
 }
 
 func TestANameThatMatchesNothingIsANewSession(t *testing.T) {
 	snap := fixture()
-	p := newWindowPicker(snap, snap.Pane("%3"), "/home/x/dev")
+	p := newWindowPicker(snap, snap.Pane("%3"))
 	typeInto(p, "scratch")
 	spec := p.Spec()
 	if spec.Place != NewSession || spec.About != "scratch" || spec.Profile != shellProfile {
@@ -55,7 +55,7 @@ func TestANameThatMatchesNothingIsANewSession(t *testing.T) {
 
 func TestANewSessionCanBeChosenPastMatches(t *testing.T) {
 	snap := fixture()
-	p := newWindowPicker(snap, nil, "/home/x/soi")
+	p := newWindowPicker(snap, nil)
 	typeInto(p, "so")
 	p.update(tea.KeyMsg{Type: tea.KeyDown})
 	p.update(tea.KeyMsg{Type: tea.KeyDown})
@@ -65,24 +65,21 @@ func TestANewSessionCanBeChosenPastMatches(t *testing.T) {
 	if p.newName() != "so" {
 		t.Fatal(p.newName())
 	}
-	p.query.SetValue("")
-	p.refilter()
-	if p.newName() != "soi-2" {
-		t.Fatal("unnamed, it is named after the directory, kept unique: " + p.newName())
-	}
 }
 
 func TestWOpensThePickerAndEnterMakesTheWindow(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	dir := t.TempDir()
+	was := home
+	home = dir
+	t.Cleanup(func() { home = was })
 	snap := fixture()
-	snap.Pane("%4").Cwd = dir
 	r := &fakeRunner{reply: func(a []string) string { return "%9\n" }}
 	m := newModel(Tmux{r: r}, Ais{r: r, bin: "ais"}, snap, Config{})
 	m.cursor = m.paneRow(nil, "%4")
 	m.key = m.rows[m.cursor].Key()
 	m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
-	if m.mode != modeWindow || m.picker.dir != dir || m.picker.shown[0].Name != "irc" {
+	if m.mode != modeWindow || m.picker.shown[0].Name != "irc" {
 		t.Fatalf("mode %d picker %+v", m.mode, m.picker)
 	}
 	if !strings.Contains(strings.Join(m.picker.view(80, 20), "\n"), "irc") {

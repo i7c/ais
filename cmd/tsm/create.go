@@ -54,6 +54,7 @@ func (c CreateSpec) Argv(ais string) []string {
 }
 
 func (a Actions) Create(c CreateSpec) (Outcome, error) {
+	c.Dir = expand(c.Dir)
 	if st, err := os.Stat(c.Dir); err != nil || !st.IsDir() {
 		return Outcome{}, fmt.Errorf("%s is not a directory", tilde(c.Dir))
 	}

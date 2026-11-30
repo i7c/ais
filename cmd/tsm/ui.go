@@ -817,7 +817,7 @@ func (m *model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		if ok && r.Kind != RowResumable && r.Target() != nil {
 			anchor = r.Target()
 		}
-		m.picker = newWindowPicker(snap, anchor, pickerDir(r, ok, here))
+		m.picker = newWindowPicker(snap, anchor)
 		if ok {
 			m.picker.host = r.Host
 		}
