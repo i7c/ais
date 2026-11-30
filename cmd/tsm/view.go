@@ -207,6 +207,8 @@ func (m *model) footer() string {
 		line = " " + strings.Join([]string{
 			key("⏎", "start"), key("tab", "next"), key("←→", "choose"), key("↑↓", "pick dir"), key("esc", "cancel"),
 		}, "  ")
+	case m.mode == modeWindow && m.picker.naming:
+		line = " " + strings.Join([]string{key("⏎", "create"), key("type", "edit the name"), key("esc", "back")}, "  ")
 	case m.mode == modeWindow:
 		line = " " + strings.Join([]string{
 			key("⏎", "open"), key("↑↓", "pick session"), key("type", "filter / name a new one"), key("esc", "cancel"),

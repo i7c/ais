@@ -37,33 +37,58 @@ func TestAnotherSessionGetsTheWindowAfterItsActiveOne(t *testing.T) {
 	}
 }
 
-func TestANameThatMatchesNothingIsANewSession(t *testing.T) {
+func TestANewSessionTakesTheDefaultNameUnlessItIsEdited(t *testing.T) {
 	snap := fixture()
 	p := newWindowPicker(snap, snap.Pane("%3"))
 	typeInto(p, "scratch")
+	if _, launch, _ := p.update(tea.KeyMsg{Type: tea.KeyEnter}); launch || !p.naming {
+		t.Fatal("enter on the new session asks for its name first")
+	}
+	if p.name.Value() != "scratch" {
+		t.Fatal("prefilled with the default: " + p.name.Value())
+	}
+	if _, launch, _ := p.update(tea.KeyMsg{Type: tea.KeyEnter}); !launch {
+		t.Fatal("enter again takes it")
+	}
 	spec := p.Spec()
 	if spec.Place != NewSession || spec.About != "scratch" || spec.Profile != shellProfile {
 		t.Fatalf("spec = %+v", spec)
-	}
-	if p.newName() != "scratch" {
-		t.Fatal(p.newName())
 	}
 	if got := actions(&fakeRunner{}).sessionName(spec); got != "scratch" {
 		t.Fatal("the session gets the name the picker showed: " + got)
 	}
 }
 
-func TestANewSessionCanBeChosenPastMatches(t *testing.T) {
+func TestTheNewSessionsNameCanBeEdited(t *testing.T) {
 	snap := fixture()
 	p := newWindowPicker(snap, nil)
 	typeInto(p, "so")
 	p.update(tea.KeyMsg{Type: tea.KeyDown})
 	p.update(tea.KeyMsg{Type: tea.KeyDown})
-	if spec := p.Spec(); spec.Place != NewSession {
+	p.update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !p.naming || p.name.Value() != "so" {
+		t.Fatalf("naming %v %q", p.naming, p.name.Value())
+	}
+	p.update(tea.KeyMsg{Type: tea.KeyBackspace})
+	p.update(tea.KeyMsg{Type: tea.KeyBackspace})
+	typeInto(p, "notes")
+	if spec := p.Spec(); spec.Place != NewSession || spec.About != "notes" {
 		t.Fatalf("spec = %+v", spec)
 	}
-	if p.newName() != "so" {
-		t.Fatal(p.newName())
+	p.update(tea.KeyMsg{Type: tea.KeyEsc})
+	if p.naming || p.query.Value() != "so" {
+		t.Fatal("esc goes back to the list as it was")
+	}
+}
+
+func TestAnEmptyNameIsTheDefault(t *testing.T) {
+	snap := fixture()
+	p := newWindowPicker(snap, nil)
+	p.pick = len(p.shown)
+	p.update(tea.KeyMsg{Type: tea.KeyEnter})
+	p.name.SetValue("  ")
+	if spec := p.Spec(); spec.About != p.newName() {
+		t.Fatalf("spec = %+v", spec)
 	}
 }
 

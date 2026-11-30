@@ -18,7 +18,9 @@ type windowPicker struct {
 	sessions []*Session
 	shown    []*Session
 	query    textinput.Model
-	pick     int   // into shown, and len(shown) for a new session
+	pick     int  // into shown, and len(shown) for a new session
+	naming   bool // the new session is picked: its name is being edited
+	name     textinput.Model
 	anchor   *Pane // the selection, which a window in its session goes after
 	err      string
 }
@@ -37,6 +39,8 @@ func newWindowPicker(snap *Snapshot, anchor *Pane) *windowPicker {
 	p.query.Prompt = "/ "
 	p.query.Placeholder = "a session, or the name of a new one"
 	p.query.Focus()
+	p.name = textinput.New()
+	p.name.Prompt = ""
 	p.refilter()
 	return p
 }
@@ -60,7 +64,10 @@ func (p *windowPicker) newName() string {
 func (p *windowPicker) Spec() CreateSpec {
 	spec := CreateSpec{Profile: shellProfile, Dir: "~", Place: NewSession}
 	if p.pick >= len(p.shown) {
-		spec.About = strings.TrimSpace(p.query.Value())
+		spec.About = p.newName()
+		if name := strings.TrimSpace(p.name.Value()); p.naming && name != "" {
+			spec.About = name
+		}
 		return spec
 	}
 	s := p.shown[p.pick]
@@ -75,11 +82,30 @@ func (p *windowPicker) Spec() CreateSpec {
 
 func (p *windowPicker) update(msg tea.KeyMsg) (cmd tea.Cmd, launch, cancel bool) {
 	p.err = ""
+	if p.naming {
+		switch msg.String() {
+		case "esc":
+			p.naming = false
+			p.name.Blur()
+			return p.query.Focus(), false, false
+		case "enter":
+			return nil, true, false
+		}
+		p.name, cmd = p.name.Update(msg)
+		return cmd, false, false
+	}
 	switch msg.String() {
 	case "esc":
 		return nil, false, true
 	case "enter":
-		return nil, true, false
+		if p.pick < len(p.shown) {
+			return nil, true, false
+		}
+		p.naming = true
+		p.name.SetValue(p.newName())
+		p.name.CursorEnd()
+		p.query.Blur()
+		return p.name.Focus(), false, false
 	case "up", "ctrl+p", "ctrl+k", "shift+tab":
 		p.pick = max(0, p.pick-1)
 		return nil, false, false
@@ -122,6 +148,12 @@ func (p *windowPicker) view(w, h int) []string {
 		line(i, s.Name, why)
 	}
 	line(len(p.shown), p.newName(), "new session")
+	if p.naming {
+		entries = []string{lipgloss.NewStyle().Foreground(cAccent).Bold(true).Render(fmt.Sprintf("%-10s", "name")) + p.name.View()}
+		if final := uniqueSession(p.snap, sessionBase(shellProfile, p.Spec().About, home, nil)); final != strings.TrimSpace(p.name.Value()) {
+			entries = append(entries, fg(cDim).Render(strings.Repeat(" ", 10)+"(becomes "+final+")"))
+		}
+	}
 
 	tail := []string{""}
 	if p.err != "" {
@@ -129,7 +161,7 @@ func (p *windowPicker) view(w, h int) []string {
 	}
 	room := max(1, h-len(head)-len(tail))
 	start := 0
-	if p.pick >= room {
+	if !p.naming && p.pick >= room {
 		start = p.pick - room + 1
 	}
 	end := min(len(entries), start+room)

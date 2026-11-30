@@ -127,8 +127,9 @@ below), so you navigate from where you are rather than from the top.
 ## A shell window, quickly
 
 `w` skips the form: it lists the sessions, the selection's first, and below
-them a new session. Type to filter; a name that matches nothing is the new
-session's name (unnamed, it is named after your home directory). `⏎` opens
+them a new session. Type to filter. `⏎` on the new session asks for its
+name, prefilled with what you typed (or, if nothing, your home directory's
+name): edit it or take it with `⏎` again, `esc` goes back. `⏎` opens
 a plain shell in `~` (that host's) in a new window there, after the
 selection's window in its own session, after the active window in another.
 Unlike `t` it takes neither the selection's directory nor an ais pane's env.
