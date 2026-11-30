@@ -86,28 +86,7 @@ func (a Actions) Create(c CreateSpec) (Outcome, error) {
 // sessionName is what a new session is called: the description, else the
 // directory, made tmux-safe and unique among the sessions there are.
 func (a Actions) sessionName(c CreateSpec) string {
-	base := ""
-	if c.Profile != shellProfile {
-		base = a.ais.NameOf(c.About) // what ais will call the work
-	}
-	if base == "" {
-		base = slug(c.About)
-	}
-	if base == "" {
-		base = slug(filepath.Base(c.Dir))
-	}
-	if base == "" {
-		base = "tsm"
-	}
-	taken := map[string]bool{}
-	for _, s := range a.snap.Sessions {
-		taken[s.Name] = true
-	}
-	name := base
-	for i := 2; taken[name]; i++ {
-		name = fmt.Sprintf("%s-%d", base, i)
-	}
-	return name
+	return uniqueSession(a.snap, sessionBase(c.Profile, c.About, c.Dir, a.ais.NameOf))
 }
 
 // slug keeps letters, digits, dashes and underscores, which is everything

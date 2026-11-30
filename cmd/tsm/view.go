@@ -85,6 +85,8 @@ func (m *model) View() string {
 			preview = helpLines()
 		case modeCreate:
 			preview = m.form.view(pw, bh, m.formAis())
+		case modeWindow:
+			preview = m.picker.view(pw, bh)
 		default:
 			if m.moving {
 				preview = m.planLines(pw)
@@ -105,6 +107,12 @@ func (m *model) View() string {
 		if m.mode == modeCreate {
 			lines = nil
 			for _, l := range m.form.view(m.width-2, bh, m.formAis()) {
+				lines = append(lines, " "+l)
+			}
+		}
+		if m.mode == modeWindow {
+			lines = nil
+			for _, l := range m.picker.view(m.width-2, bh) {
 				lines = append(lines, " "+l)
 			}
 		}
@@ -199,6 +207,10 @@ func (m *model) footer() string {
 		line = " " + strings.Join([]string{
 			key("⏎", "start"), key("tab", "next"), key("←→", "choose"), key("↑↓", "pick dir"), key("esc", "cancel"),
 		}, "  ")
+	case m.mode == modeWindow:
+		line = " " + strings.Join([]string{
+			key("⏎", "open"), key("↑↓", "pick session"), key("type", "filter / name a new one"), key("esc", "cancel"),
+		}, "  ")
 	case m.moving && m.status == "":
 		line = " " + strings.Join([]string{
 			key("m", "pick up"), key("p", "join here"), key("P", "window here"), key("N", "new session"),
@@ -214,7 +226,7 @@ func (m *model) footer() string {
 		line = " " + fg(cWant).Render("ais: "+m.stErr.Error())
 	default:
 		hints := []string{
-			key("⏎", "go"), key("n", "new"), key("m", "move"), key("v/V", "split"), key("t", "shell"), key("d", "dup"),
+			key("⏎", "go"), key("n", "new"), key("m", "move"), key("v/V", "split"), key("t", "shell"), key("w", "window"), key("d", "dup"),
 			key("x", "kill"), key("r", "rename"), key("z", "zoom"), key("/", "filter"), key("?", "more"),
 		}
 		if r, ok := m.selected(); ok && r.Kind == RowResumable {
@@ -248,6 +260,7 @@ func helpLines() []string {
 		k("x", "kill (asks unless it is an idle shell)"),
 		k("r", "rename the session or window"),
 		k("n", "new: profile, directory, worktree, place"),
+		k("w", "shell in a new window: pick a session or name one"),
 		k("m", "move: pick up, drop with p / P / N, ⏎ applies"),
 		k("ctrl-r", "refresh now"),
 		"",

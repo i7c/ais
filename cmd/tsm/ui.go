@@ -18,6 +18,7 @@ const (
 	modeRename
 	modeHelp
 	modeCreate
+	modeWindow
 )
 
 const (
@@ -66,7 +67,8 @@ type model struct {
 	holding *hold
 	staged  *Snapshot
 
-	form *createForm
+	form   *createForm
+	picker *windowPicker
 
 	remotes  []*Host
 	planHost string            // the host a staged plan is for; "" for this one
@@ -554,6 +556,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.form.err = msg.err.Error()
 				return m, nil
 			}
+			if m.mode == modeWindow && m.picker != nil {
+				m.picker.err = msg.err.Error()
+				return m, nil
+			}
 			m.setStatus(msg.err.Error(), true)
 			return m, nil
 		}
@@ -679,6 +685,16 @@ func (m *model) handleKey(msg tea.KeyMsg) tea.Cmd {
 			return m.act(Row{Host: m.form.host}, Op{Action: "create", Create: spec.Wire()})
 		}
 		return cmd
+
+	case modeWindow:
+		cmd, launch, cancel := m.picker.update(msg)
+		switch {
+		case cancel:
+			m.mode, m.picker = modeNormal, nil
+		case launch:
+			return m.act(Row{Host: m.picker.host}, Op{Action: "create", Create: m.picker.Spec().Wire()})
+		}
+		return cmd
 	}
 
 	r, ok := m.selected()
@@ -787,6 +803,25 @@ func (m *model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		m.form = newCreateForm(m.snap, m.st, anchor, m.ais.Available(), nil)
 		m.mode = modeCreate
+		return nil
+	case "w":
+		snap, here := m.snap, m.snap.Pane(m.snap.Client.PaneID)
+		if ok && r.Host != nil {
+			if r.Host.Snap == nil {
+				m.setStatus(r.Host.Name+" has not answered yet", true)
+				return nil
+			}
+			snap, here = r.Host.Snap, nil
+		}
+		anchor := here
+		if ok && r.Kind != RowResumable && r.Target() != nil {
+			anchor = r.Target()
+		}
+		m.picker = newWindowPicker(snap, anchor, pickerDir(r, ok, here))
+		if ok {
+			m.picker.host = r.Host
+		}
+		m.mode = modeWindow
 		return nil
 	case "ctrl+r":
 		return tea.Batch(m.loadSnap(), m.loadState(), m.selectionCmds())
