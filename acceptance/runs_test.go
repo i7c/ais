@@ -120,3 +120,49 @@ func TestRunHeadless(t *testing.T) {
 		t.Errorf("runs --kind headless:\n%s", out)
 	}
 }
+
+// ais run --resume: a new headless run of an ended session's conversation,
+// in that session's directory, with the profile's resume flags; a headless
+// run prints its id and nothing else.
+func TestRunResumeHeadless(t *testing.T) {
+	l := NewLab(t)
+	repo := l.Repo("turns")
+	first := l.Start(repo, "run", "fake", "-w", "-d", "Turns", "--", "--model", "opus")
+	src := l.Session(first.ID)
+	conv := deref(src.Conversation)
+	if r := l.AisIn(l.Home, nil, "", "run", "--resume", first.ID, "--headless", "--prompt", "go on"); r.Code == 0 {
+		t.Errorf("resume of a running session succeeded")
+	}
+	l.Stop(first, 0)
+
+	done := make(chan Result, 1)
+	go func() {
+		done <- l.AisIn(l.Home, nil, "", "run", "--resume", first.ID, "--headless", "--prompt", "go on")
+	}()
+	var sid string
+	l.Eventually("the resumed run is up", func() bool {
+		for _, s := range l.State().Sessions {
+			if s.ID != first.ID && s.Description == "Turns" && s.Status == "active" {
+				sid = s.ID
+			}
+		}
+		return sid != "" && fileExists(filepath.Join(l.Log, sid, "ready"))
+	})
+	got := l.Session(sid)
+	if !got.Headless || got.Cwd != src.Cwd || got.Name != src.Name || deref(got.Conversation) != conv || deref(got.RestartOf) != first.ID {
+		t.Errorf("resumed = %+v", got)
+	}
+	f := l.Fake(sid)
+	if argv := strings.Join(f.Argv, " "); !strings.HasPrefix(argv, "--from-config --resume "+conv+" --model opus -p") || f.Prompt() != "go on" {
+		t.Errorf("argv = %q", argv)
+	}
+	l.WriteFile(filepath.Join(l.Log, sid, "exit"), "0")
+	r := <-done
+	if r.Code != 0 || strings.TrimSpace(r.Stdout) != sid {
+		t.Errorf("stdout = %q (code %d), want just %s\n%s", r.Stdout, r.Code, sid, r)
+	}
+
+	if r := l.AisIn(l.Home, nil, "", "run", "--resume", first.ID, "--cwd", "/tmp", "--headless", "--prompt", "x"); r.Code == 0 {
+		t.Errorf("--resume with --cwd succeeded")
+	}
+}

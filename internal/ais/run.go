@@ -20,6 +20,7 @@ type runArgs struct {
 	Detach      *bool
 	Cwd         string
 	Fork        string
+	Resume      string // --resume ID: continue that session's conversation in a new run
 	DryRun      bool
 	Prompt      *string  // --prompt TEXT
 	PromptFile  string   // --prompt-file PATH, "-" for stdin
@@ -99,6 +100,9 @@ func cmdRun(a runArgs, harnessArgv []string) int {
 	}
 	if a.Fork != "" {
 		return runFork(a, cfg, pane, harnessArgv)
+	}
+	if a.Resume != "" {
+		return runResume(a, cfg, pane, harnessArgv)
 	}
 
 	harness := harnessArgv[0]
@@ -206,6 +210,9 @@ func startInTmuxSession(a runArgs, harnessArgv []string) int {
 	argv = append(argv, "--cwd", cwd)
 	if a.Fork != "" {
 		argv = append(argv, "--fork", a.Fork)
+	}
+	if a.Resume != "" {
+		argv = append(argv, "--resume", a.Resume)
 	}
 	if a.PromptFile != "" && a.PromptFile != "-" {
 		path, err := filepath.Abs(expandUser(a.PromptFile))
@@ -342,6 +349,91 @@ func runFork(a runArgs, cfg config, pane string, extra []string) int {
 	return launch(r, argv, st, nil, a.DryRun)
 }
 
+// runResume is a new run of a session's conversation, where restart is the
+// same run again: it takes a prompt and --headless, so a program can carry
+// on a conversation one turn at a time without knowing the harness's flags.
+// It runs in the session's own directory (its worktree included), with the
+// profile's session.resume flags; the source must not be running.
+func runResume(a runArgs, cfg config, pane string, extra []string) int {
+	source := pickSession(reapedSessions(), a.Resume)
+	host := hostname()
+	if source.Hostname != host {
+		die("session %s ran on %s, not %s; its conversation lives on that machine", source.ID, orQ(source.Hostname), host)
+	}
+	// Reaped just now, so active means alive (or still starting).
+	if source.Status == "active" {
+		die("session %s is still running; one conversation takes one run at a time", source.ID)
+	}
+	profile := source.profile()
+	if len(extra) > 0 && extra[0] != profile {
+		die("session %s is a %s session, not %s", source.ID, profile, extra[0])
+	}
+	st := harnessSettings(cfg, profile)
+	conf := st.Session
+	conversation := source.conversation()
+	if conf == nil || len(conf.Resume) == 0 {
+		die("no session.resume configured for %s; nothing to resume with", profile)
+	}
+	if conversation == "" {
+		die("session %s has no known %s conversation to resume", source.ID, profile)
+	}
+	if !isDir(source.Cwd) {
+		die("%s is gone; nothing to resume in", orDefault(tilde(source.Cwd), "its directory"))
+	}
+	harnessArgs := []string{}
+	if source.HarnessArgs != nil {
+		harnessArgs = append(harnessArgs, *source.HarnessArgs...)
+	}
+	if len(extra) > 1 {
+		harnessArgs = append(harnessArgs, extra[1:]...)
+	}
+	var promptArgs []string
+	if prompt := firstPrompt(a); prompt != "" {
+		tmpl := st.Prompt
+		if a.Batch {
+			tmpl = st.Batch
+		}
+		if len(tmpl) == 0 {
+			die("profile %s cannot be given a prompt here; see prompt = [...] and batch = [...] under [profile.%s]", profile, profile)
+		}
+		for _, part := range tmpl {
+			promptArgs = append(promptArgs, strings.ReplaceAll(part, "{prompt}", prompt))
+		}
+	}
+	argv := concat(st.Command, st.Flags, sessionArgv(conf.Resume, conversation), harnessArgs, promptArgs)
+	var location map[string]string
+	if !a.Headless {
+		if location = captureLocation(pane); location == nil {
+			die("could not read the tmux location of pane %s", pane)
+		}
+	}
+	desc := a.Description
+	if desc == nil || *desc == "" {
+		desc = source.Description
+	}
+	r := &Record{
+		Description:   desc,
+		Slug:          source.Slug,     // same work, so the same name...
+		Worktree:      source.Worktree, // ...and the same worktree
+		Profile:       profile,
+		Harness:       profile,
+		Command:       argv,
+		HarnessArgs:   &harnessArgs,
+		SessionIDs:    []string{conversation}, // the same conversation goes on
+		RestartOf:     source.ID,
+		FlowProposal:  source.FlowProposal,
+		Status:        "active",
+		Hostname:      host,
+		Cwd:           source.Cwd,
+		Tmux:          location,
+		StartedAt:     nowISO(),
+		InitialPrompt: firstPrompt(a),
+		Headless:      a.Headless,
+	}
+	note("resuming %s (%s): %s", source.ID, elide(describe(source), 48), conversation)
+	return launch(r, argv, st, nil, a.DryRun)
+}
+
 func orQ(s string) string { return orDefault(s, "?") }
 
 func orDefault(s, fallback string) string {
@@ -421,6 +513,11 @@ func launch(r *Record, argv []string, st settings, want *wtRequest, dryRun bool)
 		}
 		if want != nil {
 			makeSessionWorktree(r, want, st.Worktree)
+		}
+		if r.Headless {
+			// The one line a headless run prints: what a caller that started it
+			// in the background needs to find it in "ais state".
+			fmt.Println(r.ID)
 		}
 	}
 

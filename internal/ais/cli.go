@@ -182,6 +182,7 @@ func startSession(aisArgs, harnessArgv []string) int {
 		{names: []string{"-w", "--worktree"}, kind: negOpt},
 		{names: []string{"--cwd"}, kind: valueOpt},
 		{names: []string{"--fork"}, kind: valueOpt},
+		{names: []string{"--resume"}, kind: valueOpt},
 		{names: []string{"-n", "--dry-run"}, kind: flagOpt},
 		{names: []string{"-h", "--help"}, kind: flagOpt},
 		{names: []string{"--prompt"}, kind: valueOpt},
@@ -206,6 +207,7 @@ func startSession(aisArgs, harnessArgv []string) int {
 		Detach:      p.negated("--detach"),
 		Cwd:         p.values["--cwd"],
 		Fork:        p.values["--fork"],
+		Resume:      p.values["--resume"],
 		DryRun:      p.flags["-n"],
 		Prompt:      p.value("--prompt"),
 		PromptFile:  p.values["--prompt-file"],
@@ -232,10 +234,13 @@ func startSession(aisArgs, harnessArgv []string) int {
 	if a.Fork != "" && (a.Worktree != nil && *a.Worktree || a.From != "" || a.Detach != nil) {
 		die("--fork runs in the session's own directory; -w has nothing to do there")
 	}
+	if a.Resume != "" && (a.Fork != "" || len(a.Repos) > 0 || a.Cwd != "" || a.Worktree != nil && *a.Worktree || a.From != "" || a.Detach != nil) {
+		die("--resume continues a conversation in the session's own directory; -w, --repos, --cwd and --fork have nothing to do there")
+	}
 	if a.Worktree != nil && !*a.Worktree && (a.From != "" || a.Detach != nil) {
 		die("--from and --detach say how to make a worktree; --no-worktree makes none")
 	}
-	if len(harnessArgv) == 0 && a.Fork == "" {
+	if len(harnessArgv) == 0 && a.Fork == "" && a.Resume == "" {
 		die("name the profile to start, e.g. %s run claude", prog)
 	}
 	if a.TmuxSession != "" {
