@@ -166,3 +166,32 @@ func TestRunResumeHeadless(t *testing.T) {
 		t.Errorf("--resume with --cwd succeeded")
 	}
 }
+
+// A take-over: the conversation of an ended session, resumed interactively in
+// a new window of a named tmux session (what rudimentary's take over runs).
+func TestRunResumeInTmuxSession(t *testing.T) {
+	l := NewLab(t)
+	repo := l.Repo("takeover")
+	first := l.Start(repo, "run", "fake", "-w", "-d", "Take me")
+	src := l.Session(first.ID)
+	l.Stop(first, 0)
+
+	_, exitFile := l.Window(l.Home, l.AisCommand("run", "--resume", first.ID, "--tmux-session", "other", "-d", "take over"))
+	l.Eventually("the launching ais returns", func() bool { return fileExists(exitFile) })
+	if code := strings.TrimSpace(l.ReadFile(exitFile)); code != "0" {
+		t.Fatalf("launching ais exited %s", code)
+	}
+	var sid string
+	l.Eventually("the resumed run is up", func() bool {
+		for _, s := range l.State().Sessions {
+			if s.ID != first.ID && s.Tmux.SessionName == "other" && s.Status == "active" {
+				sid = s.ID
+			}
+		}
+		return sid != "" && fileExists(filepath.Join(l.Log, sid, "ready"))
+	})
+	got := l.Session(sid)
+	if got.Headless || got.Cwd != src.Cwd || deref(got.Conversation) != deref(src.Conversation) || deref(got.RestartOf) != first.ID || got.Description != "take over" {
+		t.Errorf("resumed = %+v", got)
+	}
+}

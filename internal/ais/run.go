@@ -207,7 +207,10 @@ func startInTmuxSession(a runArgs, harnessArgv []string) int {
 	if a.Detach != nil {
 		argv = append(argv, map[bool]string{true: "--detach", false: "--no-detach"}[*a.Detach])
 	}
-	argv = append(argv, "--cwd", cwd)
+	// A resumed run goes to its session's own directory, and refuses --cwd.
+	if a.Resume == "" {
+		argv = append(argv, "--cwd", cwd)
+	}
 	if a.Fork != "" {
 		argv = append(argv, "--fork", a.Fork)
 	}
