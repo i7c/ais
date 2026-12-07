@@ -181,8 +181,9 @@ func piUsage(conv string, from, to time.Time) *api.Usage {
 	return u
 }
 
-// recordUsage reads what an ended session used and keeps it on its record.
-// The transcript is read outside the lock on sessions.json.
+// recordUsage reads what a session that just ended used (its harness has
+// exited; the record is not marked dead yet) and keeps it on its record. The
+// transcript is read outside the lock on sessions.json.
 func recordUsage(id, kind string) {
 	if kind == "" {
 		return

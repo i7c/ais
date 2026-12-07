@@ -701,8 +701,10 @@ func launch(r *Record, argv []string, st settings, want *wtRequest, dryRun bool)
 	err = child.Wait()
 	close(done)
 	code := exitCode(child, err)
-	finish(r.ID, code)
+	// Usage first: whoever sees the session dead (rudimentary stops polling it
+	// then) must see what it used too.
 	recordUsage(r.ID, st.Usage)
+	finish(r.ID, code)
 	return code
 }
 
