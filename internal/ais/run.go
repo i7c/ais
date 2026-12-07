@@ -14,20 +14,22 @@ import (
 
 // runArgs is what a session start was told, whether it came as "run" or "--".
 type runArgs struct {
-	Description *string
-	Worktree    *bool // -w, --no-worktree, or neither
-	From        string
-	Detach      *bool
-	Cwd         string
-	Fork        string
-	Resume      string // --resume ID: continue that session's conversation in a new run
-	DryRun      bool
-	Prompt      *string  // --prompt TEXT
-	PromptFile  string   // --prompt-file PATH, "-" for stdin
-	Batch       bool     // --batch: no conversation, the prompt run to its end
-	Headless    bool     // --headless: --batch with no tmux pane, output to a log
-	Repos       []string // --repos: a worktree of each, side by side
-	TmuxSession string
+	Description   *string
+	Worktree      *bool // -w, --no-worktree, or neither
+	From          string
+	Detach        *bool
+	Cwd           string
+	Fork          string
+	Resume        string // --resume ID: continue that session's conversation in a new run
+	DryRun        bool
+	Prompt        *string  // --prompt TEXT
+	PromptFile    string   // --prompt-file PATH, "-" for stdin
+	Batch         bool     // --batch: no conversation, the prompt run to its end
+	Headless      bool     // --headless: --batch with no tmux pane, output to a log
+	Repos         []string // --repos: a worktree of each, side by side
+	TmuxSession   string
+	Model         string   // --model: the model to tell the harness to use
+	ModelFallback []string // --model-fallback: tried in order when Model is not available; "default" is the harness's own
 }
 
 // wtRequest is acted on by launch once the session has an id and a name to
@@ -144,9 +146,12 @@ func cmdRun(a runArgs, harnessArgv []string) int {
 			sessionFlags = sessionArgv(conf.New, sid)
 		}
 	}
+	// Checked before anything is recorded: a model that is not there fails
+	// the run with nothing to clean up.
+	model, requested := resolveModel(a, st, harness, "", "")
 	// The prompt goes last and stays out of harness_args: a restart resumes
 	// the conversation, it does not ask the first question again.
-	argv := concat(st.Command, st.Flags, sessionFlags, harnessArgs, promptArgs)
+	argv := concat(st.Command, st.Flags, sessionFlags, modelArgv(st, harness, model), harnessArgs, promptArgs)
 
 	var location map[string]string
 	if !a.Headless {
@@ -171,9 +176,11 @@ func cmdRun(a runArgs, harnessArgv []string) int {
 		// Set by "ais flow start", and kept out of the harness's env (see
 		// sessionEnv), so a session the agent starts itself is not taken for
 		// the proposal's.
-		FlowProposal: os.Getenv("AIS_FLOW_PROPOSAL"),
-		FlowPlanner:  os.Getenv("AIS_FLOW_PLANNER"),
-		Headless:     a.Headless,
+		FlowProposal:   os.Getenv("AIS_FLOW_PROPOSAL"),
+		FlowPlanner:    os.Getenv("AIS_FLOW_PLANNER"),
+		Headless:       a.Headless,
+		Model:          model,
+		ModelRequested: requested,
 	}
 	want := many
 	if root != "" {
@@ -226,6 +233,12 @@ func startInTmuxSession(a runArgs, harnessArgv []string) int {
 	}
 	if a.Batch {
 		argv = append(argv, "--batch")
+	}
+	if a.Model != "" {
+		argv = append(argv, "--model", a.Model)
+	}
+	if len(a.ModelFallback) > 0 {
+		argv = append(argv, "--model-fallback", strings.Join(a.ModelFallback, ","))
 	}
 	for _, repo := range a.Repos {
 		path, err := filepath.Abs(expandUser(repo))
@@ -320,10 +333,26 @@ func runFork(a runArgs, cfg config, pane string, extra []string) int {
 	if len(extra) > 1 {
 		harnessArgs = append(harnessArgs, extra[1:]...)
 	}
-	argv := concat(st.Command, st.Flags, sessionArgv(conf.Fork, conversation), harnessArgs)
-	location := captureLocation(pane)
-	if location == nil {
-		die("could not read the tmux location of pane %s", pane)
+	// A fork template with {new} names the branch's conversation up front
+	// (claude: --session-id with --fork-session), so the fork can itself be
+	// resumed without waiting for the harness to report its id.
+	forkFlags := sessionArgv(conf.Fork, conversation)
+	ids := []string{}
+	if anyContains(conf.Fork, "{new}") {
+		id := mintSessionID(conf.ID)
+		for i, part := range forkFlags {
+			forkFlags[i] = strings.ReplaceAll(part, "{new}", id)
+		}
+		ids = []string{id}
+	}
+	model, requested := resolveModel(a, st, profile, source.Model, source.ModelRequested)
+	promptArgs := runPromptArgs(a, st, profile)
+	argv := concat(st.Command, st.Flags, forkFlags, modelArgv(st, profile, model), harnessArgs, promptArgs)
+	var location map[string]string
+	if !a.Headless {
+		if location = captureLocation(pane); location == nil {
+			die("could not read the tmux location of pane %s", pane)
+		}
 	}
 	desc := a.Description
 	if desc == nil || *desc == "" {
@@ -340,13 +369,19 @@ func runFork(a runArgs, cfg config, pane string, extra []string) int {
 		Harness:     profile,
 		Command:     argv,
 		HarnessArgs: &harnessArgs,
-		SessionIDs:  []string{}, // the harness names the branch; its hook reports it
-		ForkOf:      source.ID,
-		Status:      "active",
-		Hostname:    host,
-		Cwd:         cwd,
-		Tmux:        location,
-		StartedAt:   nowISO(),
+		// Named by ais with {new}; otherwise the harness names the branch and
+		// its hook reports it.
+		SessionIDs:     ids,
+		ForkOf:         source.ID,
+		Status:         "active",
+		Hostname:       host,
+		Cwd:            cwd,
+		Tmux:           location,
+		StartedAt:      nowISO(),
+		InitialPrompt:  firstPrompt(a),
+		Headless:       a.Headless,
+		Model:          model,
+		ModelRequested: requested,
 	}
 	note("forking %s (%s) from %s", source.ID, elide(describe(source), 48), conversation)
 	return launch(r, argv, st, nil, a.DryRun)
@@ -390,20 +425,9 @@ func runResume(a runArgs, cfg config, pane string, extra []string) int {
 	if len(extra) > 1 {
 		harnessArgs = append(harnessArgs, extra[1:]...)
 	}
-	var promptArgs []string
-	if prompt := firstPrompt(a); prompt != "" {
-		tmpl := st.Prompt
-		if a.Batch {
-			tmpl = st.Batch
-		}
-		if len(tmpl) == 0 {
-			die("profile %s cannot be given a prompt here; see prompt = [...] and batch = [...] under [profile.%s]", profile, profile)
-		}
-		for _, part := range tmpl {
-			promptArgs = append(promptArgs, strings.ReplaceAll(part, "{prompt}", prompt))
-		}
-	}
-	argv := concat(st.Command, st.Flags, sessionArgv(conf.Resume, conversation), harnessArgs, promptArgs)
+	promptArgs := runPromptArgs(a, st, profile)
+	model, requested := resolveModel(a, st, profile, source.Model, source.ModelRequested)
+	argv := concat(st.Command, st.Flags, sessionArgv(conf.Resume, conversation), modelArgv(st, profile, model), harnessArgs, promptArgs)
 	var location map[string]string
 	if !a.Headless {
 		if location = captureLocation(pane); location == nil {
@@ -415,26 +439,49 @@ func runResume(a runArgs, cfg config, pane string, extra []string) int {
 		desc = source.Description
 	}
 	r := &Record{
-		Description:   desc,
-		Slug:          source.Slug,     // same work, so the same name...
-		Worktree:      source.Worktree, // ...and the same worktree
-		Profile:       profile,
-		Harness:       profile,
-		Command:       argv,
-		HarnessArgs:   &harnessArgs,
-		SessionIDs:    []string{conversation}, // the same conversation goes on
-		RestartOf:     source.ID,
-		FlowProposal:  source.FlowProposal,
-		Status:        "active",
-		Hostname:      host,
-		Cwd:           source.Cwd,
-		Tmux:          location,
-		StartedAt:     nowISO(),
-		InitialPrompt: firstPrompt(a),
-		Headless:      a.Headless,
+		Description:    desc,
+		Slug:           source.Slug,     // same work, so the same name...
+		Worktree:       source.Worktree, // ...and the same worktree
+		Profile:        profile,
+		Harness:        profile,
+		Command:        argv,
+		HarnessArgs:    &harnessArgs,
+		SessionIDs:     []string{conversation}, // the same conversation goes on
+		RestartOf:      source.ID,
+		FlowProposal:   source.FlowProposal,
+		Status:         "active",
+		Hostname:       host,
+		Cwd:            source.Cwd,
+		Tmux:           location,
+		StartedAt:      nowISO(),
+		InitialPrompt:  firstPrompt(a),
+		Headless:       a.Headless,
+		Model:          model,
+		ModelRequested: requested,
 	}
 	note("resuming %s (%s): %s", source.ID, elide(describe(source), 48), conversation)
 	return launch(r, argv, st, nil, a.DryRun)
+}
+
+// runPromptArgs is the harness argv for the prompt a resume or fork was
+// given: the profile's batch template for --batch, its prompt one otherwise.
+func runPromptArgs(a runArgs, st settings, profile string) []string {
+	prompt := firstPrompt(a)
+	if prompt == "" {
+		return nil
+	}
+	tmpl := st.Prompt
+	if a.Batch {
+		tmpl = st.Batch
+	}
+	if len(tmpl) == 0 {
+		die("profile %s cannot be given a prompt here; see prompt = [...] and batch = [...] under [profile.%s]", profile, profile)
+	}
+	out := make([]string, 0, len(tmpl))
+	for _, part := range tmpl {
+		out = append(out, strings.ReplaceAll(part, "{prompt}", prompt))
+	}
+	return out
 }
 
 func orQ(s string) string { return orDefault(s, "?") }
@@ -870,7 +917,7 @@ func cmdRestart(id string, fresh, dryRun bool) int {
 	if ids == nil {
 		ids = []string{}
 	}
-	argv := concat(st.Command, st.Flags, sessionFlags, harnessArgs)
+	argv := concat(st.Command, st.Flags, sessionFlags, modelArgv(st, harness, target.Model), harnessArgs)
 
 	location := captureLocation(pane)
 	if location == nil {
@@ -888,12 +935,14 @@ func cmdRestart(id string, fresh, dryRun bool) int {
 		RestartOf:   target.ID,
 		// A restart goes on with the same piece of work, flow proposal
 		// included; a fork is a second agent, and does not.
-		FlowProposal: target.FlowProposal,
-		Status:       "active",
-		Hostname:     host,
-		Cwd:          target.Cwd,
-		Tmux:         location,
-		StartedAt:    nowISO(),
+		FlowProposal:   target.FlowProposal,
+		Status:         "active",
+		Hostname:       host,
+		Cwd:            target.Cwd,
+		Tmux:           location,
+		StartedAt:      nowISO(),
+		Model:          target.Model,
+		ModelRequested: target.ModelRequested,
 	}
 	what := "fresh conversation"
 	if len(ids) == 1 && ids[0] == conversation {

@@ -191,6 +191,8 @@ func startSession(aisArgs, harnessArgv []string) int {
 		{names: []string{"--headless"}, kind: flagOpt},
 		{names: []string{"--repos"}, kind: listOpt},
 		{names: []string{"--tmux-session"}, kind: valueOpt},
+		{names: []string{"--model"}, kind: valueOpt},
+		{names: []string{"--model-fallback"}, kind: listOpt},
 	}, worktreeOpts...), true)
 	if p.flags["-h"] {
 		fmt.Print(usage())
@@ -214,6 +216,17 @@ func startSession(aisArgs, harnessArgv []string) int {
 		Batch:       p.flags["--batch"] || p.flags["--headless"],
 		Headless:    p.flags["--headless"],
 		TmuxSession: p.values["--tmux-session"],
+		Model:       p.values["--model"],
+	}
+	for _, list := range p.lists["--model-fallback"] {
+		for _, m := range strings.Split(list, ",") {
+			if m = strings.TrimSpace(m); m != "" {
+				a.ModelFallback = append(a.ModelFallback, m)
+			}
+		}
+	}
+	if len(a.ModelFallback) > 0 && a.Model == "" {
+		die("--model-fallback says what to use when --model is not available; give --model too")
 	}
 	for _, list := range p.lists["--repos"] {
 		for _, repo := range strings.Split(list, ",") {
@@ -228,8 +241,8 @@ func startSession(aisArgs, harnessArgv []string) int {
 	if a.Headless && a.PromptFile == "-" {
 		die("--headless has no terminal; give the prompt with --prompt or --prompt-file PATH")
 	}
-	if a.Fork != "" && (len(a.Repos) > 0 || a.Prompt != nil || a.PromptFile != "" || a.Batch) {
-		die("--fork continues a conversation in the session's own directory; --repos and --prompt have nothing to do there")
+	if a.Fork != "" && len(a.Repos) > 0 {
+		die("--fork continues a conversation in the session's own directory; --repos has nothing to do there")
 	}
 	if a.Fork != "" && (a.Worktree != nil && *a.Worktree || a.From != "" || a.Detach != nil) {
 		die("--fork runs in the session's own directory; -w has nothing to do there")

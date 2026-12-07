@@ -71,15 +71,17 @@ func publicSession(r *Record, cfg config, host string) api.Session {
 		// ais's rules: restart needs it dead, local and with somewhere to go
 		// back to; resuming the conversation, and forking it, need the
 		// profile to know how.
-		CanRestart:    !alive && here && r.Cwd != "" && isDir(r.Cwd),
-		CanResume:     conversation != "" && conf != nil && len(conf.Resume) > 0,
-		CanFork:       here && conversation != "" && conf != nil && len(conf.Fork) > 0,
-		LastInputAt:   r.LastInputAt,
-		FlowProposal:  r.FlowProposal,
-		FlowPlanner:   r.FlowPlanner,
-		Headless:      r.Headless,
-		Log:           r.Log,
-		Notifications: notes,
+		CanRestart:     !alive && here && r.Cwd != "" && isDir(r.Cwd),
+		CanResume:      conversation != "" && conf != nil && len(conf.Resume) > 0,
+		CanFork:        here && conversation != "" && conf != nil && len(conf.Fork) > 0,
+		LastInputAt:    r.LastInputAt,
+		FlowProposal:   r.FlowProposal,
+		FlowPlanner:    r.FlowPlanner,
+		Headless:       r.Headless,
+		Log:            r.Log,
+		Model:          r.Model,
+		ModelRequested: r.ModelRequested,
+		Notifications:  notes,
 	}
 }
 

@@ -87,9 +87,14 @@ type Session struct {
 	FlowPlanner string `json:"flow_planner,omitempty"`
 	// Headless sessions have no tmux pane (Tmux is empty) and no terminal;
 	// what the harness printed is in Log ("ais log ID").
-	Headless      bool           `json:"headless,omitempty"`
-	Log           string         `json:"log,omitempty"`
-	Notifications []Notification `json:"notifications"`
+	Headless bool   `json:"headless,omitempty"`
+	Log      string `json:"log,omitempty"`
+	// Model is the model the harness was told to use, empty for its
+	// default; ModelRequested is what was asked for (ais run --model), so
+	// a fallback shows as the two differing.
+	Model          string         `json:"model,omitempty"`
+	ModelRequested string         `json:"model_requested,omitempty"`
+	Notifications  []Notification `json:"notifications"`
 }
 
 // Worktree is where a session's worktrees live; empty for one without.

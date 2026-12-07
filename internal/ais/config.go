@@ -155,6 +155,7 @@ type settings struct {
 	Env          map[string]string
 	Command      []string
 	Session      *sessionConf
+	Model        *modelConf
 	RenameWindow bool
 	Worktree     wtSettings
 }
@@ -196,6 +197,7 @@ func harnessSettings(cfg config, harness string) settings {
 		Env:          env,
 		Command:      command,
 		Session:      sessionSettings(specific["session"], harness),
+		Model:        modelSettings(specific["model"], harness, command),
 		RenameWindow: renameWindowSetting(cfg),
 		Worktree:     worktreeSettings(cfg),
 	}

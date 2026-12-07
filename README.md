@@ -89,7 +89,9 @@ its refinement runs this way.
 | `--headless` | `--batch` with no tmux pane or terminal; output to `~/.ais/logs/<id>.log` |
 | `--cwd DIR` | start in DIR |
 | `--tmux-session NAME` | start in a new, unfocused window of tmux session NAME (made if missing) rather than this pane; prints the pane id |
-| `--fork ID` | a second session beside ID: same profile, directory and worktree, conversation forked |
+| `--fork ID` | a second session beside ID: same profile, directory and worktree, conversation forked; takes `--prompt` and `--headless` |
+| `--model M` | tell the harness to use model M (the profile's `model.flag`), after checking it is available (`model.check`); resumes and forks keep their source's model unless given another |
+| `--model-fallback A,B,...` | when M is not available, the first of these that is; `default` is the harness's own default model. Without it, an unavailable model exits 4 and starts nothing |
 | `-n, --dry-run` | print the command and environment, run nothing |
 
 The harness gets `AIS_SESSION` (the 10-character session id), `AIS_PROFILE`,
@@ -114,7 +116,13 @@ flags = ["--dangerously-skip-permissions"]
 id = "uuid4"
 new = ["--session-id", "{id}"]
 resume = ["--resume", "{id}"]
-fork = ["--resume", "{id}", "--fork-session"]
+fork = ["--resume", "{id}", "--fork-session", "--session-id", "{new}"]  # {new}: ais names the fork's conversation
+# pi: fork = ["--fork", "{id}", "--session-id", "{new}"]
+
+[profile.claude.model]             # how --model reaches the harness
+flag = ["--model", "{model}"]      # built in for claude and pi
+check = ["claude", "-p", "--model", "{model}", "reply with: ok"]  # exit 0: available; also gets $AIS_MODEL
+cache = "10m"                      # how long a passed check is trusted
 
 [profile.api]                      # profiles are not limited to agents
 command = ["just", "dev"]
@@ -122,8 +130,9 @@ env = { PORT = "8001" }
 ```
 
 The final command is the profile's command, then `[defaults]` and profile
-flags, then the session flags, then what you typed after `--`, then the
-prompt. With a `session` table, ais chooses the conversation id up front, so
+flags, then the session flags, then the model flag, then what you typed
+after `--`, then the prompt. `ais state` reports each session's `model` (what
+ran, empty for the harness default) and `model_requested`. With a `session` table, ais chooses the conversation id up front, so
 `restart` can resume and `--fork` can fork it. `[harness.<name>]` is the older
 name for `[profile.<name>]` and is still read.
 

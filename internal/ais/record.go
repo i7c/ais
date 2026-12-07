@@ -50,7 +50,11 @@ type Record struct {
 	// --headless); what the harness prints goes to Log.
 	Headless bool   `json:"headless,omitempty"`
 	Log      string `json:"log,omitempty"`
-	Notes    []Note `json:"notifications,omitempty"`
+	// Model is what the harness was told to use ("": its default);
+	// ModelRequested is what the caller asked for, before any fallback.
+	Model          string `json:"model,omitempty"`
+	ModelRequested string `json:"model_requested,omitempty"`
+	Notes          []Note `json:"notifications,omitempty"`
 
 	Extra map[string]json.RawMessage `json:"-"`
 }
