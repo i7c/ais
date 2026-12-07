@@ -198,6 +198,19 @@ func startInTmuxSession(a runArgs, harnessArgv []string) int {
 		die("--tmux-session takes a tmux session name, not a window or pane: %s", pyRepr(session))
 	}
 	cwd := runDirectory(a)
+	// Check the model here, where the caller sees the exit code, not only in
+	// the window: there a missing model would just be a window that closed.
+	// The run in the window checks again; a passed check is cached.
+	if a.Model != "" {
+		profile := ""
+		if len(harnessArgv) > 0 {
+			profile = harnessArgv[0]
+		}
+		if src := orDefault(a.Resume, a.Fork); src != "" {
+			profile = pickSession(readSessions(), src).profile()
+		}
+		chooseModel(harnessSettings(loadConfig(), profile), profile, a.Model, a.ModelFallback)
+	}
 	argv := []string{self(), "run"}
 	if len(harnessArgv) > 0 {
 		argv = append(argv, harnessArgv[0])

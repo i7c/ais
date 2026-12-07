@@ -190,3 +190,14 @@ func TestForkHeadlessWithPrompt(t *testing.T) {
 	l.WriteFile(filepath.Join(l.Log, again, "exit"), "0")
 	<-done2
 }
+
+// With --tmux-session the model is checked before the window opens, so a
+// missing one fails the launcher, not just the window.
+func TestTmuxSessionChecksModel(t *testing.T) {
+	l := NewLab(t)
+	modelConfig(l)
+	r := l.AisIn(l.Home, nil, "", "run", "fake", "--tmux-session", "elsewhere", "--model", "fable")
+	if r.Code != 4 {
+		t.Errorf("launcher with a missing model exited %d\n%s", r.Code, r)
+	}
+}
