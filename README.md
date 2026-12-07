@@ -124,6 +124,13 @@ flag = ["--model", "{model}"]      # built in for claude and pi
 check = ["claude", "-p", "--model", "{model}", "reply with: ok"]  # exit 0: available; also gets $AIS_MODEL
 cache = "10m"                      # how long a passed check is trusted
 
+# What a session used: when it ends, ais reads the harness's own transcript
+# (Claude Code: ~/.claude/projects, pi: ~/.pi/agent/sessions) and adds up
+# that session's assistant messages; "ais state" reports it as "usage"
+# (input, output, cache_read, cache_write, context, messages, and cost_usd
+# where the harness records one: pi does, Claude Code does not).
+# usage = "claude" | "pi" | "none"  # built in for claude and pi
+
 [profile.api]                      # profiles are not limited to agents
 command = ["just", "dev"]
 env = { PORT = "8001" }

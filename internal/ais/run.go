@@ -702,6 +702,7 @@ func launch(r *Record, argv []string, st settings, want *wtRequest, dryRun bool)
 	close(done)
 	code := exitCode(child, err)
 	finish(r.ID, code)
+	recordUsage(r.ID, st.Usage)
 	return code
 }
 

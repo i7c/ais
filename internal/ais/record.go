@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/i7c/ais/internal/api"
 )
 
 // Record is one session in sessions.json (version 1). Keys this version of
@@ -54,7 +56,9 @@ type Record struct {
 	// ModelRequested is what the caller asked for, before any fallback.
 	Model          string `json:"model,omitempty"`
 	ModelRequested string `json:"model_requested,omitempty"`
-	Notes          []Note `json:"notifications,omitempty"`
+	// Usage is what the session used, read from the harness's transcript when it ended.
+	Usage *api.Usage `json:"usage,omitempty"`
+	Notes []Note     `json:"notifications,omitempty"`
 
 	Extra map[string]json.RawMessage `json:"-"`
 }

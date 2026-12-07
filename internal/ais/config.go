@@ -150,12 +150,15 @@ type settings struct {
 	Prompt []string
 	// Batch is how it runs one prompt to the end and exits, the same way:
 	// what flow's refinement runs use. Empty when it cannot.
-	Batch        []string
-	Flags        []string
-	Env          map[string]string
-	Command      []string
-	Session      *sessionConf
-	Model        *modelConf
+	Batch   []string
+	Flags   []string
+	Env     map[string]string
+	Command []string
+	Session *sessionConf
+	Model   *modelConf
+	// Usage names the reader of the harness's transcript ("claude", "pi"),
+	// or "" when ais cannot tell what a session used.
+	Usage        string
 	RenameWindow bool
 	Worktree     wtSettings
 }
@@ -198,6 +201,7 @@ func harnessSettings(cfg config, harness string) settings {
 		Command:      command,
 		Session:      sessionSettings(specific["session"], harness),
 		Model:        modelSettings(specific["model"], harness, command),
+		Usage:        usageKind(specific["usage"], harness, command),
 		RenameWindow: renameWindowSetting(cfg),
 		Worktree:     worktreeSettings(cfg),
 	}

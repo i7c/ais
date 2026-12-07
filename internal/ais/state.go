@@ -81,6 +81,7 @@ func publicSession(r *Record, cfg config, host string) api.Session {
 		Log:            r.Log,
 		Model:          r.Model,
 		ModelRequested: r.ModelRequested,
+		Usage:          r.Usage,
 		Notifications:  notes,
 	}
 }

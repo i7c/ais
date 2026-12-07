@@ -92,9 +92,27 @@ type Session struct {
 	// Model is the model the harness was told to use, empty for its
 	// default; ModelRequested is what was asked for (ais run --model), so
 	// a fallback shows as the two differing.
-	Model          string         `json:"model,omitempty"`
-	ModelRequested string         `json:"model_requested,omitempty"`
-	Notifications  []Notification `json:"notifications"`
+	Model          string `json:"model,omitempty"`
+	ModelRequested string `json:"model_requested,omitempty"`
+	// Usage is what the session's turns cost in tokens, read from the
+	// harness's own transcript when the session ended; nil while it runs,
+	// for a harness ais cannot read, or when the transcript was not found.
+	Usage         *Usage         `json:"usage,omitempty"`
+	Notifications []Notification `json:"notifications"`
+}
+
+// Usage adds up the assistant messages of one session (not the whole
+// conversation: a resume counts only its own turns). Context is the last
+// message's prompt size: input plus cache reads and writes. CostUSD is set
+// only when the harness records a cost (pi does, Claude Code does not).
+type Usage struct {
+	Input      int64    `json:"input"`
+	Output     int64    `json:"output"`
+	CacheRead  int64    `json:"cache_read"`
+	CacheWrite int64    `json:"cache_write"`
+	Context    int64    `json:"context"`
+	Messages   int      `json:"messages"`
+	CostUSD    *float64 `json:"cost_usd,omitempty"`
 }
 
 // Worktree is where a session's worktrees live; empty for one without.
