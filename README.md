@@ -81,7 +81,7 @@ its refinement runs this way.
 |---|---|
 | `-d, --description TEXT` | what the session is for; also gives the session its name |
 | `-w, --worktree` | start in a git worktree of the repo in the current directory |
-| `--no-worktree` | no worktree, even with `worktree.auto = true` |
+| `-W, --no-worktree` | no worktree, even with `worktree.auto = true` |
 | `--from auto\|origin\|local\|head`, `--[no-]detach` | how the worktree's branch starts (see Worktrees) |
 | `--repos A,B,...` | a worktree of each repo, side by side; the session starts in the directory that holds them |
 | `--prompt TEXT`, `--prompt-file PATH` | first message for the harness (`-` reads stdin); the session stays interactive |

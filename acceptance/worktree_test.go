@@ -149,6 +149,12 @@ func TestWorktreeAuto(t *testing.T) {
 	}
 	l.Stop(s, 0)
 
+	s = l.Start(repo, "run", "fake", "-W", "-d", "auto four")
+	if cwd := l.Session(s.ID).Cwd; cwd != repo {
+		t.Errorf("-W: cwd = %q", cwd)
+	}
+	l.Stop(s, 0)
+
 	before := len(l.State().Sessions)
 	r := l.AisIn(plain, []string{"TMUX_PANE=" + l.HerePane()}, "", "run", "fake", "-w")
 	if r.Code == 0 {

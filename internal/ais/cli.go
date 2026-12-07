@@ -41,8 +41,9 @@ const (
 )
 
 type option struct {
-	names []string // first is the canonical key
-	kind  optKind
+	names   []string // first is the canonical key
+	kind    optKind
+	noNames []string
 	// choices limits a value, as argparse's choices= did
 	choices []string
 }
@@ -93,6 +94,11 @@ func parse(args []string, opts []option, known bool) parsed {
 						hits = append(hits, o)
 						negs = append(negs, ci == 1)
 					}
+				}
+			}
+			for _, n := range o.noNames {
+				if n == name {
+					return o, true, true
 				}
 			}
 		}
@@ -179,7 +185,7 @@ func startSession(aisArgs, harnessArgv []string) int {
 		{names: []string{"-d", "--description"}, kind: valueOpt},
 		// Three states, not two: -w, --no-worktree, and said nothing — which
 		// is the only one worktree.auto gets to decide.
-		{names: []string{"-w", "--worktree"}, kind: negOpt},
+		{names: []string{"-w", "--worktree"}, kind: negOpt, noNames: []string{"-W"}},
 		{names: []string{"--cwd"}, kind: valueOpt},
 		{names: []string{"--fork"}, kind: valueOpt},
 		{names: []string{"--resume"}, kind: valueOpt},
@@ -251,7 +257,7 @@ func startSession(aisArgs, harnessArgv []string) int {
 		die("--resume continues a conversation in the session's own directory; -w, --repos, --cwd and --fork have nothing to do there")
 	}
 	if a.Worktree != nil && !*a.Worktree && (a.From != "" || a.Detach != nil) {
-		die("--from and --detach say how to make a worktree; --no-worktree makes none")
+		die("--from and --detach say how to make a worktree; -W/--no-worktree makes none")
 	}
 	if len(harnessArgv) == 0 && a.Fork == "" && a.Resume == "" {
 		die("name the profile to start, e.g. %s run claude", prog)
