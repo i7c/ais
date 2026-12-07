@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // modelConfig gives the fake profile a model flag and a check that reads the
@@ -200,4 +201,60 @@ func TestTmuxSessionChecksModel(t *testing.T) {
 	if r.Code != 4 {
 		t.Errorf("launcher with a missing model exited %d\n%s", r.Code, r)
 	}
+}
+
+// When a session ends, ais reads what it used from the harness's transcript
+// (here Claude Code's format, under the lab's HOME) and reports it, already
+// when the session first shows as dead.
+func TestUsageFromTranscript(t *testing.T) {
+	l := NewLab(t)
+	fake := filepath.Join(l.Bin, "fake")
+	l.WriteConfig(fmt.Sprintf(`[profile.branch]
+command = [%q]
+batch = ["-p", "--", "{prompt}"]
+usage = "claude"
+
+[profile.branch.session]
+new = ["--session-id", "{id}"]
+resume = ["--resume", "{id}"]
+`, fake))
+	sid, done := headless(l, "run", "branch", "--headless", "--prompt", "go")
+	conv := deref(l.Session(sid).Conversation)
+	if conv == "" {
+		t.Fatal("no conversation id")
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	u := `"usage":{"input_tokens":5,"output_tokens":40,"cache_read_input_tokens":1000,"cache_creation_input_tokens":200}`
+	l.WriteFile(filepath.Join(l.Home, ".claude", "projects", "-lab", conv+".jsonl"),
+		`{"type":"assistant","timestamp":"`+now+`","message":{"id":"m1",`+u+`}}`+"\n"+
+			`{"type":"assistant","timestamp":"`+now+`","message":{"id":"m1",`+u+`}}`+"\n")
+	l.WriteFile(filepath.Join(l.Log, sid, "exit"), "0")
+	<-done
+
+	r := l.MustAis(nil, "state")
+	var st struct {
+		Sessions []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+			Usage  *struct {
+				Input, Output, CacheRead, CacheWrite, Context int64
+				Messages                                      int
+				CostUSD                                       *float64 `json:"cost_usd"`
+			} `json:"usage"`
+		} `json:"sessions"`
+	}
+	must(t, json.Unmarshal([]byte(r.Stdout), &st))
+	for _, s := range st.Sessions {
+		if s.ID != sid {
+			continue
+		}
+		if s.Status != "dead" || s.Usage == nil {
+			t.Fatalf("session %s: status %s, usage %v", sid, s.Status, s.Usage)
+		}
+		if s.Usage.Messages != 1 || s.Usage.Input != 5 || s.Usage.Output != 40 || s.Usage.Context != 1205 || s.Usage.CostUSD != nil {
+			t.Errorf("usage = %+v", *s.Usage)
+		}
+		return
+	}
+	t.Fatalf("no session %s", sid)
 }
