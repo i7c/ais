@@ -310,7 +310,7 @@ func cmdLog(a logArgs) int {
 	if len(files) == 0 {
 		why := "it has no recorded conversation"
 		if c := r.conversation(); c != "" {
-			why = "no transcript of conversation " + c + " under " + tilde(claudeDir()) + "/projects"
+			why = "no transcript of conversation " + c + " under " + tilde(claudeDir()) + "/projects or " + tilde(piDir()) + "/sessions"
 		}
 		if r.Headless && r.Log != "" {
 			why += "; without --full you get its log"
@@ -349,8 +349,10 @@ func pickRun(wanted string) *Record {
 	return matches[0]
 }
 
-// transcripts are the conversation files of a claude run, oldest first: one
-// per conversation it had (a /clear starts another).
+// transcripts are the conversation files of a run, oldest first: one per
+// conversation it had (a /clear starts another). claude keeps them at
+// ~/.claude/projects/<dir>/<conversation>.jsonl, pi at
+// ~/.pi/agent/sessions/<dir>/<time>_<conversation>.jsonl.
 func transcripts(r *Record) []string {
 	var out []string
 	for _, c := range r.SessionIDs {
@@ -358,6 +360,8 @@ func transcripts(r *Record) []string {
 			continue
 		}
 		hits, _ := filepath.Glob(filepath.Join(claudeDir(), "projects", "*", c+".jsonl"))
+		out = append(out, hits...)
+		hits, _ = filepath.Glob(filepath.Join(piDir(), "sessions", "*", "*_"+c+".jsonl"))
 		out = append(out, hits...)
 	}
 	return out
@@ -413,9 +417,17 @@ func runAlive(id string) bool {
 	return s != nil && s.Status == "active"
 }
 
-// writeEntry prints one line of a claude transcript as conversation: what was
-// asked, what was said, which tools ran. Everything else in it is skipped.
+// writeEntry prints one line of a claude or pi transcript as conversation:
+// what was asked, what was said, which tools ran. Everything else in it is
+// skipped.
 func writeEntry(w io.Writer, line []byte) {
+	var kind struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(line, &kind) == nil && kind.Type == "message" {
+		writePiEntry(w, line)
+		return
+	}
 	var e struct {
 		Type      string `json:"type"`
 		Timestamp string `json:"timestamp"`
@@ -609,4 +621,78 @@ func cmdStats(asJSON bool) int {
 	}
 	fmt.Println()
 	return 0
+}
+
+// writePiEntry prints one pi transcript line: a "message" whose role is user,
+// assistant or toolResult. Thinking, the system prompt and pi's own bookkeeping
+// (model and thinking-level changes) are skipped.
+func writePiEntry(w io.Writer, line []byte) {
+	var e struct {
+		Timestamp string `json:"timestamp"`
+		Message   struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+			IsError bool            `json:"isError"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(line, &e) != nil {
+		return
+	}
+	stamp := ""
+	if t, ok := parseStamp(e.Timestamp); ok {
+		stamp = "  " + t.Local().Format("15:04:05")
+	}
+	var blocks []struct {
+		Type      string          `json:"type"`
+		Text      string          `json:"text"`
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	var text string
+	if json.Unmarshal(e.Message.Content, &text) == nil {
+		blocks = append(blocks, struct {
+			Type      string          `json:"type"`
+			Text      string          `json:"text"`
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}{Type: "text", Text: text})
+	} else if json.Unmarshal(e.Message.Content, &blocks) != nil {
+		return
+	}
+	switch e.Message.Role {
+	case "toolResult":
+		var out []string
+		for _, b := range blocks {
+			if b.Type == "text" {
+				out = append(out, b.Text)
+			}
+		}
+		mark := "←"
+		if e.Message.IsError {
+			mark = "✗"
+		}
+		fmt.Fprintf(w, "  %s %s\n", mark, oneLine(strings.Join(out, " "), 160))
+	case "user", "assistant":
+		who := "agent"
+		if e.Message.Role == "user" {
+			who = "you"
+		}
+		headed := false
+		for _, b := range blocks {
+			if (b.Type == "text" && strings.TrimSpace(b.Text) != "") || b.Type == "toolCall" {
+				if !headed {
+					fmt.Fprintf(w, "\n── %s%s\n", who, stamp)
+					headed = true
+				}
+			}
+			switch b.Type {
+			case "text":
+				if t := strings.TrimSpace(b.Text); t != "" {
+					fmt.Fprintln(w, t)
+				}
+			case "toolCall":
+				fmt.Fprintf(w, "  → %s %s\n", b.Name, oneLine(string(b.Arguments), 160))
+			}
+		}
+	}
 }

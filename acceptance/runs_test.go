@@ -195,3 +195,24 @@ func TestRunResumeInTmuxSession(t *testing.T) {
 		t.Errorf("resumed = %+v", got)
 	}
 }
+
+// ais log reads a pi run's conversation from pi's own session files.
+func TestLogPiTranscript(t *testing.T) {
+	l := NewLab(t)
+	// A pi conversation: ~/.pi/agent/sessions/<dir>/<time>_<conversation>.jsonl, in pi's own shape.
+	piPane := l.Start(l.Home, "run", "fake", "-d", "By hand, pi")
+	piConv := deref(l.Session(piPane.ID).Conversation)
+	l.WriteFile(filepath.Join(l.Home, ".pi", "agent", "sessions", "--lab--", "2026-11-21T10-00-00-000Z_"+piConv+".jsonl"),
+		`{"type":"session","version":3,"id":"x","cwd":"/lab"}`+"\n"+
+			`{"type":"model_change","modelId":"skipped-model"}`+"\n"+
+			`{"type":"message","timestamp":"2026-11-21T10:00:00Z","message":{"role":"user","content":[{"type":"text","text":"merge it"}]}}`+"\n"+
+			`{"type":"message","timestamp":"2026-11-21T10:00:01Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"skipped thought"},{"type":"toolCall","name":"bash","arguments":{"command":"git merge"}}]}}`+"\n"+
+			`{"type":"message","timestamp":"2026-11-21T10:00:02Z","message":{"role":"toolResult","isError":true,"content":[{"type":"text","text":"CONFLICT in a.ts"}]}}`+"\n"+
+			`{"type":"message","timestamp":"2026-11-21T10:00:03Z","message":{"role":"assistant","content":[{"type":"text","text":"Resolved."}]}}`+"\n")
+	l.Stop(piPane, 0)
+	if out := l.MustAis(nil, "log", piPane.ID).Stdout; !strings.Contains(out, "── you") || !strings.Contains(out, "merge it") ||
+		!strings.Contains(out, `→ bash {"command":"git merge"}`) || !strings.Contains(out, "✗ CONFLICT in a.ts") || !strings.Contains(out, "Resolved.") ||
+		strings.Contains(out, "skipped") {
+		t.Errorf("pi transcript:\n%s", out)
+	}
+}
